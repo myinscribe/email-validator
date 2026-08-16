@@ -1,0 +1,123 @@
+"""
+Wordlist loader: disposable domains, role-based prefixes, free providers.
+Bundles curated open-source lists and refreshes them from GitHub when online.
+"""
+
+import os
+import logging
+from pathlib import Path
+from urllib.request import urlopen, Request
+
+log = logging.getLogger(__name__)
+
+BASE_DIR = Path(__file__).resolve().parent.parent / "data"
+
+DISPOSABLE_URL = (
+    "https://raw.githubusercontent.com/disposable-email-domains/"
+    "disposable-email-domains/master/disposable_email_blocklist.conf"
+)
+ROLEBASED_URL = (
+    "https://raw.githubusercontent.com/mbalatsko/"
+    "role-based-email-addresses-list/master/list.txt"
+)
+
+FREE_PROVIDERS = {
+    # (domain, is_role_ok) -- major free webmail providers
+    "gmail.com": "google",
+    "googlemail.com": "google",
+    "yahoo.com": "yahoo",
+    "yahoo.co.in": "yahoo",
+    "yahoo.co.uk": "yahoo",
+    "yahoo.ca": "yahoo",
+    "yahoo.com.au": "yahoo",
+    "hotmail.com": "microsoft",
+    "outlook.com": "microsoft",
+    "live.com": "microsoft",
+    "msn.com": "microsoft",
+    "outlook.co": "microsoft",
+    "icloud.com": "apple",
+    "me.com": "apple",
+    "mac.com": "apple",
+    "aol.com": "aol",
+    "aol.co.uk": "aol",
+    "protonmail.com": "proton",
+    "proton.me": "proton",
+    "pm.me": "proton",
+    "zoho.com": "zoho",
+    "yandex.com": "yandex",
+    "yandex.ru": "yandex",
+    "gmx.com": "gmx",
+    "gmx.de": "gmx",
+    "mail.com": "mail.com",
+    "fastmail.com": "fastmail",
+    "tutanota.com": "tutanota",
+    "tuta.com": "tutanota",
+    "mail.ru": "mail.ru",
+    "bk.ru": "mail.ru",
+    "list.ru": "mail.ru",
+    "rediffmail.com": "rediff",
+    "inbox.com": "inbox",
+    "aim.com": "aol",
+    "comcast.net": "comcast",
+    "sbcglobal.net": "att",
+    "att.net": "att",
+    "verizon.net": "verizon",
+    "qq.com": "qq",
+    "163.com": "netease",
+    "126.com": "netease",
+    "foxmail.com": "tencent",
+    "rambler.ru": "rambler",
+}
+
+
+def _load_lines(url: str, local_path: Path) -> set[str]:
+    """Load a domain/prefix list: refresh from URL if possible, else bundled file."""
+    values: set[str] = set()
+    raw = None
+    try:
+        req = Request(url, headers={"User-Agent": "email-validator-agent"})
+        raw = urlopen(req, timeout=10).read().decode("utf-8", errors="ignore")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not refresh %s (%s), using bundled copy", url, exc)
+    if raw:
+        try:
+            with open(local_path, "w", encoding="utf-8") as fh:
+                fh.write(raw)
+        except OSError as exc:
+            log.warning("Could not cache %s (%s)", local_path, exc)
+    elif local_path.exists():
+        with open(local_path, encoding="utf-8", errors="ignore") as fh:
+            raw = fh.read()
+    else:
+        log.error("No data available for %s", url)
+        return values
+    for line in raw.splitlines():
+        line = line.strip().lower()
+        if line and not line.startswith("#") and not line.startswith("//"):
+            values.add(line)
+    return values
+
+
+class Wordlists:
+    """Loads and caches the three static lists."""
+
+    def __init__(self, data_dir: Path | None = None):
+        base = data_dir or BASE_DIR
+        self.disposable = _load_lines(DISPOSABLE_URL, base / "disposable.txt")
+        self.role_based = _load_lines(ROLEBASED_URL, base / "rolebased.txt")
+
+    def is_disposable(self, domain: str) -> bool:
+        return domain.lower() in self.disposable
+
+    def is_role_based(self, local: str) -> bool:
+        return local.lower().split("+")[0] in self.role_based
+
+    def provider(self, domain: str) -> str | None:
+        return FREE_PROVIDERS.get(domain.lower())
+
+    def stats(self) -> dict:
+        return {
+            "disposable_domains": len(self.disposable),
+            "role_prefixes": len(self.role_based),
+            "free_providers": len(FREE_PROVIDERS),
+        }

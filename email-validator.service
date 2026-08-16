@@ -1,0 +1,17 @@
+[Unit]
+Description=Email Validation Agent (free self-hosted Abstract API replacement)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/email-validator
+Environment="VALIDATOR_SENDER_DOMAIN=your-outreach-domain.com"
+Environment="VALIDATOR_API_TOKEN="
+Environment="VALIDATOR_DELAY=1.0"
+ExecStart=/usr/bin/python3 -m uvicorn server:app --host 0.0.0.0 --port 8999
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
