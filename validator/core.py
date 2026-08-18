@@ -38,7 +38,11 @@ class EmailValidator:
         self.timeout = timeout
         self.port = port
         self.catch_all_check = catch_all_check and not dns_only
-        self.reputation_check = reputation_check
+        # DNSBL measures the validator server's own outbound IP — only
+        # meaningful when this box sends mail itself (smtp/full mode).
+        # On a DNS-only/PaaS deployment the IP is NAT'd and irrelevant
+        # (users send via Gmail's API, not through this server).
+        self.reputation_check = reputation_check and not dns_only
         self.dns_only = dns_only
         self.wordlists = Wordlists(data_dir=data_dir)
         self._last_check = 0.0
@@ -61,6 +65,7 @@ class EmailValidator:
             # individual mailbox existence is unconfirmed — n8n's bounce
             # handler covers the rest. Disposable/role checks still apply.
             local, domain = email.split("@")
+            mx_info = {"mx": result.get("mx"), "mx_count": result.get("mx_count", 0)}
             smtp = {
                 "deliverable": True,
                 "catch_all": False,
@@ -69,8 +74,11 @@ class EmailValidator:
                 "error": None,
             }
             result = self._risk(email, smtp)
-            result["smtp_detail"] = smtp["detail"]
-            result["mx"] = result.get("mx")
+            result.update({
+                "smtp_detail": smtp["detail"],
+                "mx": mx_info["mx"],
+                "mx_count": mx_info["mx_count"],
+            })
             return self._finalize(email, result, reason="dns-only")
 
         self._throttle()
