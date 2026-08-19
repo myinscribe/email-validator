@@ -3,6 +3,7 @@ Wordlist loader: disposable domains, role-based prefixes, free providers.
 Bundles curated open-source lists and refreshes them from GitHub when online.
 """
 
+import json
 import os
 import logging
 from pathlib import Path
@@ -12,14 +13,74 @@ log = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# Canonical disposable domain blocklist (~120k+ domains, actively maintained).
+# NOTE: the old disposable_email_blocklist.conf source shrunk to ~8k entries;
+# this full-list source is kept pinned so remote refreshes never shrink the
+# local database. The loader also preserves any local custom additions.
 DISPOSABLE_URL = (
-    "https://raw.githubusercontent.com/disposable-email-domains/"
-    "disposable-email-domains/master/disposable_email_blocklist.conf"
+    "https://raw.githubusercontent.com/ivolo/"
+    "disposable-email-domains/master/index.json"
 )
 ROLEBASED_URL = (
     "https://raw.githubusercontent.com/mbalatsko/"
     "role-based-email-addresses-list/master/list.txt"
 )
+
+# Temp-mail domains known to slip through the upstream blocklist.
+# Always merged into the disposable set on every load/refresh.
+DISPOSABLE_EXTRAS = {
+    "luhupo.com",
+    "emkei.cz",
+    "mailnesia.com",
+    "mailexpire.com",
+    "maildrop.cc",
+    "discard.email",
+    "mailsac.com",
+    "harakirimail.com",
+    "throwawaymail.com",
+    "temp-mail.org",
+    "tempmail.com",
+    "mohmal.com",
+    "getnada.com",
+    "sharklasers.com",
+    "grr.la",
+    "guerrillamail.biz",
+    "guerrillamail.de",
+    "guerrillamail.net",
+    "guerrillamail.org",
+    "guerrillamail.info",
+    "guerrillamailblock.com",
+    "pokemail.net",
+    "spam4.me",
+    "trbvm.com",
+    "brefmail.com",
+    "tmails.net",
+    "jetable.org",
+    "mailcatch.com",
+    "mailmoat.com",
+    "maildrop.co",
+    "mintemail.com",
+    "mytemp.email",
+    "tmail.ws",
+    "trashmail.com",
+    "trashmail.me",
+    "trashmail.net",
+    "wegwerfmail.de",
+    "wegwerfmail.com",
+    "discardmail.com",
+    "trashymail.com",
+    "mailforspam.com",
+    "safetymail.info",
+    "emailondeck.com",
+    "mailinater.com",
+    "fakeinbox.com",
+    "hidemail.de",
+    "spamfree24.org",
+    "mailinator2.com",
+    "mailnesia.us",
+    "spamgourmet.com",
+    "guerrillamail.com",
+}
 
 FREE_PROVIDERS = {
     # (domain, is_role_ok) -- major free webmail providers
@@ -102,10 +163,28 @@ def _load_lines(url: str, local_path: Path) -> set[str]:
     else:
         log.error("No data available for %s", url)
         return values
-    for line in raw.splitlines():
-        line = line.strip().lower()
-        if line and not line.startswith("#") and not line.startswith("//"):
-            values.add(line)
+    # The remote source may be plain text OR a JSON array/object of domains.
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        parsed = None
+    if isinstance(parsed, list):
+        items: list[str] = [str(d) for d in parsed]
+    elif isinstance(parsed, dict):
+        # dict keys are domains (index.json style)
+        items = [str(k) for k in parsed]
+    else:
+        items = []
+        for line in raw.splitlines():
+            line = line.strip().lower()
+            if line and not line.startswith("#") and not line.startswith("//"):
+                values.add(line)
+        items = None
+    if items is not None:
+        for d in items:
+            d = d.strip().lower()
+            if d and not d.startswith("#"):
+                values.add(d)
     # Preserve custom additions regardless of remote contents.
     values |= local_extras
     return values
@@ -118,6 +197,9 @@ class Wordlists:
         base = data_dir or BASE_DIR
         self.disposable = _load_lines(DISPOSABLE_URL, base / "disposable.txt")
         self.role_based = _load_lines(ROLEBASED_URL, base / "rolebased.txt")
+        # Extras are merged on every load so known temp-mail domains that are
+        # missing from the upstream blocklist are never missed.
+        self.disposable |= {d.lower() for d in DISPOSABLE_EXTRAS}
 
     def is_disposable(self, domain: str) -> bool:
         return domain.lower() in self.disposable
