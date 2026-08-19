@@ -71,7 +71,11 @@ FREE_PROVIDERS = {
 
 
 def _load_lines(url: str, local_path: Path) -> set[str]:
-    """Load a domain/prefix list: refresh from URL if possible, else bundled file."""
+    """Load a domain/prefix list: refresh from URL if possible, else bundled file.
+
+    Local file entries that are NOT in the remote list are treated as custom
+    additions and ALWAYS preserved (never clobbered by a refresh).
+    """
     values: set[str] = set()
     raw = None
     try:
@@ -79,6 +83,14 @@ def _load_lines(url: str, local_path: Path) -> set[str]:
         raw = urlopen(req, timeout=10).read().decode("utf-8", errors="ignore")
     except Exception as exc:  # noqa: BLE001
         log.warning("Could not refresh %s (%s), using bundled copy", url, exc)
+    # Keep custom local additions that the remote list doesn't have.
+    local_extras: set[str] = set()
+    if local_path.exists():
+        with open(local_path, encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                line = line.strip().lower()
+                if line and not line.startswith("#") and not line.startswith("//"):
+                    local_extras.add(line)
     if raw:
         try:
             with open(local_path, "w", encoding="utf-8") as fh:
@@ -86,8 +98,7 @@ def _load_lines(url: str, local_path: Path) -> set[str]:
         except OSError as exc:
             log.warning("Could not cache %s (%s)", local_path, exc)
     elif local_path.exists():
-        with open(local_path, encoding="utf-8", errors="ignore") as fh:
-            raw = fh.read()
+        raw = "".join(f"{d}\n" for d in sorted(local_extras))
     else:
         log.error("No data available for %s", url)
         return values
@@ -95,6 +106,8 @@ def _load_lines(url: str, local_path: Path) -> set[str]:
         line = line.strip().lower()
         if line and not line.startswith("#") and not line.startswith("//"):
             values.add(line)
+    # Preserve custom additions regardless of remote contents.
+    values |= local_extras
     return values
 
 
