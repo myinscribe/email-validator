@@ -1,6 +1,6 @@
 """Store and query past validation results."""
 
-import sqlite3
+import csv
 
 
 def find_results(conn: sqlite3.Connection, email: str) -> list:
