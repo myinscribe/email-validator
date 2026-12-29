@@ -13,7 +13,7 @@ def resolve_mx(domain: str, timeout: int = 5) -> list[str]:
     try:
         answers = resolver.resolve(domain, "MX")
         hosts = sorted((str(r.exchange).rstrip("."), r.preference) for r in answers)
-        return [h for h, _ in hosts]
+        return hosts
     except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
         pass
     except Exception as exc:  # noqa: BLE001
@@ -22,7 +22,7 @@ def resolve_mx(domain: str, timeout: int = 5) -> list[str]:
     # 2) RFC 5321: if no MX, use the domain itself (A/AAAA record)
     try:
         resolver.resolve(domain, "A")
-        return [domain]
+        return [(domain, 0)]
     except Exception as exc:  # noqa: BLE001
         raise DnsError(f"No MX or A record for {domain}: {exc}") from exc
 
